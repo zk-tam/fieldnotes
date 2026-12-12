@@ -1,0 +1,16 @@
+dist
+out
+.next
+node_modules
+public/books
+public/sw.js
+public/pdf.worker.min.mjs
+START.html
+test-results
+playwright-report
+*.tsbuildinfo
+.env*
+fieldnotes-vercel.zip
+
+private
+*.private.json

@@ -1,0 +1,59 @@
+# Fieldnotes · The CTO Handbook
+
+Fieldnotes is a React 19 and Next.js 16 App Router application with TypeScript, Tailwind CSS 4, shadcn/ui and PDF.js. Next.js prerenders the chapter index. Hash links open the remaining screens in the browser. No database, environment variables or API keys are required.
+
+## Deploy on Vercel
+
+The included examples follow a fictional workshop booking service. The app has no sign-in. Users can read the built-in content offline. Use [Deployment Protection](https://vercel.com/docs/deployment-protection) if access to a site should be restricted.
+
+1. Use the source directory containing `package.json` and `vercel.json`. If using the source ZIP, extract it first. The old Vite `dist/` folder is obsolete.
+2. Import the repository into [Vercel as Next.js](https://vercel.com/docs/frameworks/full-stack/nextjs) with this folder as the project root, Node.js 24.x and the default output directory. Clear any old Vite or `dist` overrides. The configured build command is `npm run build`. It prepares the PDF worker, runs Next.js with Webpack, then generates the offline manifest. Running only `next build` skips both preparation steps.
+3. On the preview URL, check `/#chapter2`, search, saved progress, and a PDF import. Let the service worker activate, then reload offline. Review the public visibility of all domains before promoting.
+
+The five personal-use publisher previews under `public/books/` are excluded from version control and Vercel uploads. The deployment package uses the publisher URLs in [PREVIEWS.md](PREVIEWS.md). Files that you manually add to `public/` can be served directly. Keep local copies and the old `dist/` out of the deployment. The app supports a mix of installed and linked previews, detected at build time.
+
+## Develop and verify
+
+Use Node.js 24.x and npm. Run these commands from the project root.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). Production checks and local preview use the following commands.
+
+```sh
+npm run typecheck
+npm run build
+npx playwright install chromium --only-shell
+npm test
+npm start
+```
+
+The browser suite starts its own production server on 127.0.0.1 port 3411. Run the build again after editing the source or changing local previews. The production service worker is disabled in development. Use a separate browser profile or port for production testing to avoid mixing caches.
+
+## Use the handbook
+
+- Press Cmd/Ctrl K to find chapters, references, books, essays and speakers. Use Aa to enlarge reading text.
+- In Practice, rehearse a 30-second pitch and tick off the daily routine. The prompt and checklist follow the device's local calendar day.
+- In Reading, **Add PDF** imports an unlocked copy to this browser. Use the page field, arrow keys, Prev, Next and zoom controls. **Remove copy** clears the imported file and its position. A local sample has a separate position. External previews open on the publisher's website.
+- For offline use, load the production app over HTTPS or localhost and let the service worker finish installing. The app caches its own assets, the PDF reader and available local samples. External links require connectivity. In the original local folder, `START.html` still opens the five PDFs without a server.
+- Progress, preferences, bookmarks, practice and the memo use the existing `field` localStorage key. Imported files use the `fieldnotes-pdfs` IndexedDB database. Data stays in this browser on this origin. Changing domain starts a fresh profile. Keep separate backups of your memo and PDFs because browser storage can be cleared or evicted.
+
+## Practise with your own examples
+
+1. Choose **Aa → Download editable template**. Edit the JSON in a text editor. Keep the chapter IDs, array order and number of entries. Replace the two introductions, seven daily prompts, six chapter questions and bodies, and eight book exercises. In chapter bodies, start a line with `#` or `##` for a heading, `>` for a quotation or `-` for a bullet.
+2. Keep this file outside the site, for example in a local `private/` folder. Both `private/` and `*.private.json` are ignored by Git and Vercel. Never place a private file in `public/` or import it into source code.
+3. Choose **Aa → Load personal examples**. Search and practice now use the selected examples in this tab only. The app reads the text directly from the file and keeps it in memory. It works offline. Load files only on a site you trust.
+4. Select **Personal ×** or reload to return to the shared edition. The memo, reading progress, and PDF copies have their own storage. Anything you paste into the memo stays there until edited or cleared.
+
+## Source map
+
+- `src/app/` defines the Next.js entry point, local Inter font and install metadata.
+- `src/handbook.tsx`, `src/navigation.ts` and `src/profile.ts` handle the screens, hash routes and browser state.
+- `src/content.ts` contains the chapters, exercises, resources, prompts and memo template. Preserve item order when editing because existing profiles store chapter and book indices.
+- `src/library.tsx` contains book links, imports and the single-page PDF viewer. Match its access entries to the book order.
+- `src/style.css` and `src/components/ui/` define typography, responsive layout and component styles.
+- `scripts/` prepares worker assets. The generated files `public/sw.js` and `public/pdf.worker.min.mjs` are ignored. Font, shadcn and PDF.js notices are included in `public/`.
+- `tests/handbook.spec.ts` covers navigation, profile recovery, cross-tab updates, timer behavior, PDF rendering, offline reloads and production headers.
