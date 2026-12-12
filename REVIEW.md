@@ -13,8 +13,8 @@ The production app and extracted Vercel package both passed local verification. 
 | Practice | The timer updated every 100 ms. The practice day could remain stale across midnight. | Update at visible second boundaries, calculate remaining time when pausing and refresh the date at midnight or when the tab returns. |
 | Search | Searching a book or speaker returned a generic reading list. | Index individual books, authors, blogs and speakers, normalize apostrophes and scroll to the selected item. |
 | Offline | One failed preview download could invalidate the entire install. | Cache the app separately from optional samples and support offline reloads with query parameters and deployment-versioned assets. |
-| Personalisation | Real-world case studies can expose details in a public bundle. | Ship a fictional booking scenario and load personal examples in memory only when selected. |
-| Publishing | Five local publisher PDFs would be uploaded with the old build. | Exclude them and the old build from releases. Use the five original publisher URLs for missing previews. |
+| Personalisation | Real-world case studies can expose details in a public bundle. | Use anonymised live-market and multi-venue examples and load personal examples in memory only when selected. |
+| Publishing | Personal PDFs should stay separate from the public repository. | Bundle available samples for personal use and offer hosted reading inside the app when files are absent. |
 
 ## Measured trade-offs before adding local example imports
 
@@ -31,11 +31,11 @@ Sizes use decimal units. The offline reduction comes primarily from linking out 
 
 - Clean install, TypeScript, Next.js production build and formatting checks passed. npm reported zero known dependency vulnerabilities at install time.
 - The Chromium tests passed on both the workspace build and a clean extraction of the deployment archive with a simulated deployment ID. Coverage includes all six chapters, all three reference tools, state recovery, settings, search, timer rollover, narrow layouts, offline reload, PDF import and removal, and production headers.
-- The local suite opened and advanced each of the five samples offline. The packaged suite found five external links. All five preview URLs responded with PDF content types. Two other publisher pages, Chelsea Green and Oxford Academic, returned HTTP 403 to automated header requests. Their links remain in place.
+- The personal edition includes one complete book and excerpts for seven titles. Browser tests cover offline PDF rendering and the online frame controls. External page contents are controlled by their publishers. Two other publisher pages, Chelsea Green and Oxford Academic, returned HTTP 403 to automated header requests. Their links remain in place.
 - The app uses Next.js with Webpack. Turbopack's CSS worker could not bind an internal port in the local sandbox.
 
 ## Remaining release checks
 
-1. Check that only fictional examples appear on a fresh visit. Configure access for preview and production URLs and test signed-out access. Cached offline content remains available on that device.
+1. Check that a fresh visit shows only the shared examples. Configure access for preview and production URLs and test signed-out access. Cached offline content remains available on that device.
 2. On a protected Vercel preview, confirm the service worker installs, then test offline navigation and an imported PDF. Test on a physical iPhone and Android device for keyboard, safe-area and storage behavior. Local tests used Chromium with desktop and narrow viewports.
 3. Keep the same origin to preserve existing browser data. If changing domains, save a copy of the memo and keep original PDFs. A future profile export and import feature would make domain changes easier.

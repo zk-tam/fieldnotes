@@ -385,3 +385,9 @@ main:focus {
     min-width: 36px;
   }
 }
+
+.book-actions .primary-reading {
+  font-weight: 610;
+  color: var(--color-foreground);
+  text-decoration-color: currentColor;
+}

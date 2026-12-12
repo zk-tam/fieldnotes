@@ -1,4 +1,4 @@
-const assets = new Set([...files, ...samples]);
+const assets = new Set([...files, ...books]);
 const fresh = (path) =>
   new Request(path, {
     cache: path.startsWith("/_next/static/") ? "default" : "no-cache",
@@ -10,8 +10,8 @@ self.addEventListener("install", (event) => {
     (async () => {
       const cache = await caches.open(version);
       await cache.addAll(files.map(fresh));
-      // A missing preview or limited storage must not break offline navigation.
-      await Promise.allSettled(samples.map((path) => cache.add(fresh(path))));
+      // A missing book or limited storage must not break offline navigation.
+      await Promise.allSettled(books.map((path) => cache.add(fresh(path))));
     })(),
   );
 });

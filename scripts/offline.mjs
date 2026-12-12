@@ -26,17 +26,22 @@ for (const path of files) {
     throw new Error("Local build path in browser bundle " + path);
   }
 }
-const samples = JSON.parse(config.env.NEXT_PUBLIC_SAMPLES).map(
-  (file) => "/books/" + file,
-);
-const manifest = { version: "fieldnotes-" + build, files, samples };
+const installed = new Set(JSON.parse(config.env.NEXT_PUBLIC_BOOK_FILES));
+const books = [...installed]
+  .filter(
+    (file) =>
+      !file.endsWith("-preview.pdf") ||
+      !installed.has(file.replace("-preview.pdf", ".pdf")),
+  )
+  .map((file) => "/books/" + file);
+const manifest = { version: "fieldnotes-" + build, files, books };
 writeFileSync(
   "public/sw.js",
-  "const { version, files, samples } = " +
+  "const { version, files, books } = " +
     JSON.stringify(manifest) +
     ";\n" +
     readFileSync("scripts/worker.js", "utf8"),
 );
 console.log(
-  `Offline manifest: ${files.length} app files, ${samples.length} local samples`,
+  `Offline manifest: ${files.length} app files, ${books.length} built-in PDFs`,
 );

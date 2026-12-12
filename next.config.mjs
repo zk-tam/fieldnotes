@@ -16,10 +16,10 @@ const config = {
     return config;
   },
   env: {
-    NEXT_PUBLIC_SAMPLES: JSON.stringify(
+    NEXT_PUBLIC_BOOK_FILES: JSON.stringify(
       existsSync("public/books")
         ? readdirSync("public/books").filter((file) =>
-            file.endsWith("-preview.pdf"),
+            /^[a-z0-9-]+\.pdf$/.test(file),
           )
         : [],
     ),

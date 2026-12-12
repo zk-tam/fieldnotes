@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
+import { existsSync, readdirSync } from "node:fs";
 import { chapters, toolsList, books } from "../src/content";
 
 const test = base.extend<{ checkErrors: void }>({
@@ -235,37 +236,88 @@ function tinyPdf() {
   );
 }
 
-test("all five samples have local readers or direct publisher links", async ({
+test("each title opens in the app without an upload and bundled PDFs work offline", async ({
   page,
   context,
 }) => {
   await page.goto("/#reading");
   await ready(page);
+  const entries = page.locator(".book");
+  await expect(entries.locator(".primary-reading")).toHaveCount(books.length);
+  const files = existsSync("public/books") ? readdirSync("public/books") : [];
+  const bundled = page.getByRole("button", {
+    name: /^Read (sample|book|chapters)/,
+  });
+  const local = await bundled.count();
+  const installed = new Set(
+    files
+      .filter((name) => name.endsWith(".pdf"))
+      .map((name) => name.replace(/(-preview|-chapters)?\.pdf$/, "")),
+  );
+  expect(local).toBe(installed.size);
   await context.setOffline(true);
-  const local = page.getByRole("button", { name: /Read sample/ });
-  const links = page.getByRole("link", { name: /Publisher sample/ });
-  const count = await local.count();
-  expect(count + (await links.count())).toBe(5);
-  for (const link of await links.all())
-    await expect(link).toHaveAttribute("href", /^https:\/\/.+pdf$/);
-  for (let i = 0; i < count; i++) {
-    await local.nth(i).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.locator("canvas")).toBeVisible();
+  for (let i = 0; i < local; i++) {
+    await bundled.nth(i).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("canvas")).toBeVisible();
+    const title = await dialog.getByRole("heading").innerText();
+    const edition = (await dialog.getByText(/Full book/).count())
+      ? "book"
+      : (await dialog.getByText(/Selected chapters/).count())
+        ? "chapters"
+        : "sample";
+    const key = "fieldnotes:page:" + title + ":" + edition;
     await button(page, "Next").click();
-    await expect(page.getByLabel("Go to page")).toHaveValue("2");
     await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            Object.keys(localStorage).filter(
-              (k) => k.endsWith(":sample") && localStorage[k] === "2",
-            ).length,
-        ),
-      )
-      .toBe(i + 1);
+      .poll(() => page.evaluate((key) => localStorage.getItem(key), key))
+      .toBe("2");
+    if (title === books[0][0] && edition === "sample") {
+      expect(
+        await dialog
+          .locator("canvas")
+          .evaluate((canvas) => canvas.clientWidth > canvas.clientHeight),
+      ).toBe(true);
+    }
+    if (edition === "book") {
+      const field = page.getByLabel("Go to page");
+      const middle = String(
+        Math.ceil(Number(await field.getAttribute("max")) / 2),
+      );
+      await field.fill(middle);
+      await field.press("Enter");
+      await expect
+        .poll(() => page.evaluate((key) => localStorage.getItem(key), key))
+        .toBe(middle);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await bundled.nth(i).click();
+      await expect(page.getByLabel("Go to page")).toHaveValue(middle);
+    }
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+  }
+  await context.setOffline(false);
+  // Keep external previews deterministic. Only the publisher owns the frame's contents.
+  await page.route("https://**/*", (route) =>
+    route.fulfill({ contentType: "text/html", body: "Online reading" }),
+  );
+  const online = page.getByRole("button", {
+    name: /^Online (sample|chapters)/,
+  });
+  await expect(online).toHaveCount(books.length - local);
+  for (const option of await online.all()) {
+    await option.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("iframe")).toHaveAttribute(
+      "src",
+      /^https:\/\//,
+    );
+    await expect(dialog.getByText("Open in browser")).toHaveAttribute(
+      "href",
+      /^https:\/\//,
+    );
+    await button(page, "Close").click();
+    await expect(dialog).toHaveCount(0);
   }
 });
 
@@ -395,4 +447,36 @@ test("personal examples stay in this tab and clear without resetting progress", 
   await page.reload();
   await expect(page.locator(".count")).toContainText("1 / 6");
   await expect(page.getByText("Personal ×")).toHaveCount(0);
+});
+
+test("fan-out examples distinguish encoding, delivery and coalescing offline", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto("/");
+  await ready(page);
+  await context.setOffline(true);
+  await button(page, "Search handbook").click();
+  const search = page.getByRole("textbox", { name: "Search" });
+  await search.fill("fan out");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/#chapter4$/);
+  const table = page.getByRole("table");
+  const row = (name: string) =>
+    table.getByRole("row").filter({ hasText: name }).getByRole("cell");
+  await expect(row("Encode per viewer")).toHaveText(["200,000", "200,000"]);
+  await expect(row("Share each update")).toHaveText(["40", "200,000"]);
+  await expect(row("Share latest only")).toHaveText(["10", "50,000"]);
+  await page.getByRole("combobox", { name: "Viewers" }).selectOption("20000");
+  await page.getByLabel("Changes per second").selectOption("500");
+  await expect(row("Share each update")).toHaveText(["500", "10,000,000"]);
+  await expect(row("Share latest only")).toHaveText(["10", "200,000"]);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await page.getByLabel("Refresh interval").selectOption("10");
+  await page.getByLabel("Changes per second").selectOption("10");
+  await expect(row("Share latest only")).toHaveText(["10", "200,000"]);
+  await expect(page.getByText(/Waiting saves no deliveries/)).toBeVisible();
 });

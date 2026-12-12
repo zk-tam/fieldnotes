@@ -1,195 +1,194 @@
-// The examples follow a fictional workshop booking service.
+// Anonymised engineering cases. All quantities in the exercises are illustrative.
 export const intro = [
-  "I lead engineering for a workshop booking service. My team helps people find a place and makes sure the last seat goes to just one customer.",
-  "We used to lose customers between choosing a workshop and paying for it. I asked the team to pause a calendar redesign and fix checkout first. We tested short seat holds at one venue, then checked whether more customers finished booking and how often a held seat went unused.",
+  "I lead engineering for a trading system. We price short-duration markets on live events and connect traders to multiple external venues. I’m responsible for how quickly we can respond and how we prove what happened to each trade.",
+  "A trader taps one button, but we have two very different jobs behind it. In a live market we set the price and take the other side. On an external venue we have to establish whether an order was accepted and how much filled. One decision I made was to batch the database writes during a burst while still checking each trade in order. That lets us handle more activity without letting two trades spend the same risk budget.",
 ];
 
 export const chapters = [
   [
     "layers",
     "From engineer to CTO",
-    "Explain the same decision at five different levels.",
-    "Two people try to book the last seat. Explain your solution to a new engineer, then to the venue owner.",
-    `Imagine a workshop with one seat left. Two customers select it at the same time. One pays, then receives a cancellation email. You need to explain why this happened and what you want to change.
-#Five ways to explain one system
-##Engineer · What happens?
->We check availability and reserve a seat in a single database operation. If the seat is gone, we offer the waiting list before asking for payment.
+    "Explain who owns the price, the order and the result.",
+    "Compare a trade on a live event with an order sent to an external venue. Explain who decides the outcome in each case to a new engineer, then to an investor.",
+    `A trader sees a price, chooses an amount and taps Buy. On one screen, we are the counterparty. On another, we send an order to an external venue. Start a design review by asking what we can truthfully tell the trader after that tap.
+#A market that lasts seconds
+Two teams are playing. The line tracks Team A’s advantage over Team B. The trader chooses whether that number will rise or fall over the next interval. A move from −40 to −10 counts as a rise even though Team A is still behind.
+The engine prices both directions from the latest eligible reading. At entry it checks the offered terms, balance and remaining exposure, then records the accepted price and starting value. The price on the screen can change again while that trade is open.
+Settlement follows the event clock. If the match pauses with four seconds left on the trade, four seconds remain when play resumes. For a normal finish, compare the entry with the first eligible reading at or after expiry. If the line is unchanged, return the stake. If the feed goes missing, apply the published exception rule.
+#The same tap on an external venue
+The trader chooses an outcome and places a limit order. We record the request, check that the right account can fund it and send it to the selected venue. The venue may accept the order and leave it resting. The trader’s position changes as fills arrive.
+#Five ways to explain low latency
+##Engineer · Where is the delay?
+>Trace a live reading from event time to receipt, pricing and publication. Trace an order separately from the tap to acceptance, venue acknowledgement and first fill.
 ##Senior engineer · What could fail?
->The customer might close the tab, or a payment confirmation could arrive late. A hold expires after five minutes. We need a policy for payments that arrive after expiry.
-##Architect · Where does responsibility sit?
->The booking service owns capacity. Search can show approximate availability. Only a confirmed hold lets checkout proceed.
-##CTO · What is worth paying for?
->I’d delay the calendar redesign for a week. Every cancellation costs support time and risks losing a venue. We can check whether the change works by counting capacity-related refunds per thousand bookings.
-##Founder · What does it make possible?
->A venue can put its most popular classes online without asking someone to reconcile a spreadsheet on launch day.
-#Your introduction
->My team helps [customer] achieve [outcome]. I own [decision]. Recently we gave up [alternative] to improve [measure]. Here’s what happened.
-For an investor, give one decision that affected the business. For an engineering hire, describe a hard problem they could own. Time both introductions and cut any sentence that serves neither audience.
-#A useful delegation test
-If every oversold event needs you personally, ask another engineer to lead a rehearsal. Give them the authority to pause bookings, define when to escalate and ask them to explain how they will know it is safe to reopen.`,
+>A healthy socket can carry old data. Show me the age of the reading behind an accepted price and what we do when the clock stops.
+##Architect · Who owns the answer?
+>Our engine owns the terms of a live trade. The external venue owns the execution record for a routed order. Our ledger must account for both.
+##CTO · What would you fund?
+>I’d spend a week tracing the two paths before buying another feed. A faster feed can help stale pricing. It won’t shorten a database round trip during order submission.
+##Founder · Why should a trader care?
+>After the tap, the trader should know whether the terms are locked, an order is waiting, or a trade has actually filled.
+#A delegation test
+Give another engineer one disputed trade. Can they reconstruct the decision from the original reading or venue evidence, explain the balance change and identify the next action without calling you?`,
   ],
   [
     "message",
     "Structure your thinking",
-    "Lead with the answer and make your reasoning easy to follow.",
-    "Pitch a change to checkout in 30 seconds. Then defend it in 90.",
-    `Before you speak, finish this sentence privately. “By the end of this conversation, I need them to decide ___.” Choose a structure based on what the room needs.
-#When you need approval
-Use the Pyramid Principle. Give your recommendation first, group the reasons, then offer evidence for the disputed point.
->I’d pilot a five-minute seat hold at one venue. It gives customers time to pay and saves staff from unwinding duplicate bookings. My biggest concern is empty seats when people abandon checkout.
-Stop there. If the question is cost, discuss staff time and lost bookings. Save the system diagram for a question about implementation.
-#When the room needs to understand a choice
-##Context
->Our busiest classes sell out before some customers finish paying.
-##Constraint
->A long hold can make a class look sold out while seats are still available.
-##Decision
->Try five minutes for two class launches. Keep similar classes on the current flow for comparison.
-##Trade-off
->Some customers need more time. We’ll show the deadline, warn before expiry and offer a waiting list.
-#When the problem is unclear
-Separate the steps. Where did the customer see a seat, when was it reserved, and when did payment finish? Trace a failed booking before picking a fix.
-#Close the conversation
-Ask for a decision, name the owner and set a review point. “Can we approve the pilot today? I’ll bring completion rates, expired holds and refund counts to Friday’s review.”`,
+    "Defend a batching decision when every millisecond matters.",
+    "A teammate says batching will make every trade slower. Give a 30-second recommendation, then defend it with a burst example.",
+    `A live event moves sharply. Many people submit trades while the engine is still writing the previous trade. Someone proposes parallel writes. Someone else wants to wait for a full batch. What decision do you need from the room?
+#Lead with the recommendation
+>I’d batch the writes for trades already waiting and check each one in arrival order. A quiet market sends a single trade straight through. During a burst, several trades can share the cost of a commit.
+That answer names the change, the benefit and the condition under which it helps. Now show why ordering matters.
+#Three requests, one budget
+Suppose a market has 100 units of remaining loss capacity. Three requests arrive while the last write is in progress. They would consume 60, 50 and 30 units respectively. Assume the other checks pass and each request must fit in full.
+-First request · Accept 60. The remaining capacity is 40.
+-Second request · Decline 50. It exceeds the remaining capacity.
+-Third request · Accept 30. The remaining capacity is 10.
+If every worker read the original 100 independently, all three would appear to fit. A single decision maker carries the balance and exposure changes forward as it checks the batch. The accepted trades and their ledger entries commit together before success goes back to the traders.
+#What we wait for
+The engine takes the compatible requests already queued when it becomes free. A lone trade forms a batch of one. A feed update between two groups of trades can change the price, so preserve its position in the command stream.
+At expiry, a single reading can decide many open trades. Group the resulting writes while keeping the entry, exit and payout for each trade independently explainable.
+#The strongest objection
+>A very large batch can hold up the next reading. I’d measure the oldest queued command, time spent committing and the age of the price at acceptance. If the feed falls behind, I’d test a smaller cap.
+#Close with a decision
+>Can we replay a quiet period and a burst against both versions? I’ll bring the median and 99th percentile (p99) acknowledgement times, writes per trade and a comparison of every decision and final balance.
+Say what would change your mind. A throughput gain with different payouts fails the trial. A gain that only appears under load may still be worthwhile if quiet-period latency stays within budget.`,
   ],
   [
     "scale",
     "Make better engineering decisions",
-    "Weigh risk, cost and the freedom to change course.",
-    "Would you build or buy calendar sync? Name one condition that would reverse your recommendation.",
-    `Write down two credible options and the cost of doing nothing. State the strongest case for the option you dislike before making a recommendation.
-#Six questions for a design review
-##Performance
-Where does the time go? Separate the wait for a background job from the time spent calling a calendar provider. Check the slowest requests as well as the median.
-##Reliability
-If a calendar provider stops responding, can customers still book? Who can see which invitations have yet to arrive?
-##Economics
-Include on-call time, maintenance and the work you would postpone. Compare the recurring cost with the value at your actual volume.
-##Maintainability
-Who can debug this during an incident? A design only its author understands carries a staffing cost.
-##Security
-Which calendar permissions does the feature need? Can it create an invitation without reading a customer’s other events?
-##Optionality
-Can you switch suppliers without duplicating thousands of invitations? Test what happens to existing events before signing a contract.
-#Worked example · Calendar sync
->I’d buy the calendar connectors and keep our own record of bookings. The supplier maintains compatibility across providers. We still decide when to cancel a class, retry an invitation or contact a customer.
-The strongest objection is dependency on one vendor. Run a small export and restore exercise. If the vendor cannot preserve event identifiers, price the migration work before approval.
-#Record the decision
-Capture the date, owner, options, evidence, accepted downside and the signal that would reopen the decision. Revisit it when the signal changes.`,
+    "Find the critical path through multi-venue trading.",
+    "A trader has enough total cash but too little at the selected venue. Walk through what can run in parallel and what has to wait.",
+    `A trader wants to place an order for 70 units on Venue B. The portfolio shows 100 across two venues. Only 40 are available on B. What can the order ticket promise?
+#One portfolio, several balances
+For this example, assume no fees or existing holds. Venue A has 60 available. The gap on B is 30. A portfolio total can help the trader plan, but the executor needs evidence that the right account has spendable funds.
+If the order needs a transfer, reserve the source amount, track the movement and confirm destination credit. While the transfer is pending, avoid counting the same funds at both ends. Recheck the price and the user’s limits before submitting. If the terms no longer fit, explain what changed.
+#Draw the two paths
+##Already funded
+>Record the intent → check the account and reserve funds → submit to the selected venue → record the response → reconcile fills.
+##Funding required
+>Record the intent → reserve the shortfall at the source → move funds → verify credit → recheck the order → submit → reconcile.
+Measure these paths separately. A change in the proportion of transfers can move the overall median even if neither path got faster.
+#Where low latency comes from
+Imagine eight serial database calls across a 40 ms network round trip. That costs about 320 ms in network waits alone. Group the same work into three trips and the estimate falls to 120 ms. The 200 ms difference is a hypothesis to test against traces.
+##Combine work that must agree
+Claim the order and load its account together. Reserve the attempt and the required funds together. Record the outcome and release ownership together when it is safe. Explain how recovery works if the process stops between those steps.
+##Overlap independent reads
+A read-only venue check can run while the database records the attempt. If those steps take 35 ms and 50 ms, their ideal overlap costs 50 ms instead of 85 ms. Wait for both to succeed before sending an order.
+##Keep the differences visible
+Two venues may use different tick sizes, available balances and meanings of “accepted”. Give the UI a common vocabulary and retain the original venue evidence. If a limit order for 80 shares fills 25 and rests for 55, show all three quantities.
+#The design review
+Ask which operations compete for the same balance, which accounts can progress independently and where a restart could cause a second submission. Then ask the owner to trace one order from each path. A single average for the whole system cannot answer those questions.`,
   ],
   [
     "mic",
     "Speak with precision",
-    "Use plain language, handle pushback and express uncertainty.",
-    "Answer “Can you guarantee we’ll never oversell a class?” Give a direct answer and one concrete next step.",
-    `A useful answer separates what you observed, what you infer and what you’ll do next. Pause for a beat before answering. Give one complete thought, then let the other person respond.
+    "Explain timeouts, partial fills and stale prices under pressure.",
+    "Venue A timed out and Venue B is responding. A trader wants you to send the order again on B. What do you say, and what evidence would change your answer?",
+    `A trader submits an order. The screen spins, the connection drops and the first status lookup finds nothing. A teammate asks whether to retry immediately on another venue.
+#Give the answer first
+>I’d hold the retry. We lost the response, so the first order could still be live. I’ll check the original request and reconcile it with the venue before asking the trader to confirm anything new.
+That gives the room a decision, a reason and an owner. The trader needs an even shorter answer.
+>We’re checking whether your order reached the venue. Please wait before placing another order. You can leave this screen and check its status later.
 #Replace vague claims
-##“This won’t scale.”
->At peak load the queue grows faster than we can drain it. I’d measure the age of the oldest invitation before adding workers.
-##“This is overengineered.”
->We’re adding a second datastore for a workload we haven’t measured yet. What would tell us we need it?
-##“This could break everything.”
->A failed import could cancel every class at the venue. Can we preview the proposed changes on one class first?
-##“We’ll get locked in.”
->Switching suppliers could force every attendee to accept a new invitation. I’d test a migration with a recurring event.
-##“We can fix it later.”
->Changing the format is easy while we have one integration. Revisit it before we add a second.
-##“It takes too long.”
->Building this internally would push back the launch. What advantage would justify that delay?
-#Under pressure
-##When you don’t know
->I don’t know yet. We counted failed payments, but we haven’t separated expired holds from bank declines. I’ll bring that breakdown on Friday.
-##When you disagree
->I agree that longer holds give buyers more time. My concern is how many seats stay empty. Can we measure both outcomes during the pilot?
-##When it depends
->Two things change my recommendation. How many customers need longer to pay, and can the waiting list fill a released seat?
-#Listen to your delivery
-Replay thirty seconds. Cut a filler word, a repeated point and any claim stronger than the evidence. Say it again slightly slower. End when the question is answered.`,
+##“The order failed.”
+>The request timed out. We have no final result yet. We’ll keep the original request ID through the reconnect.
+##“There’s no record, so it’s safe.”
+>The first lookup came back empty. A late request could still arrive. Recovery must either find the original operation or record a final failure that prevents a delayed copy from executing.
+##“The order went through.”
+>The venue accepted 80 shares. We have fills for 25. The remaining 55 are still open.
+##“The cancel worked.”
+>We received the cancellation request. We’re checking whether any more shares filled before the venue confirmed the cancellation.
+##“The feed is live.”
+>Messages are arriving. The event clock has stopped advancing. We need to distinguish a pause in play from a stalled source before reopening entries.
+#When someone pushes back
+##“A second venue would be faster.”
+>It might respond sooner. It cannot tell us what happened to the first order. If both fill, the trader owns twice the intended position.
+##“Can we promise prices are never stale?”
+>I can explain when we stop accepting a price and show the reading behind each trade. I can’t guarantee a live event never reaches someone else first.
+#Practise the handoff
+Give a 15-second update that another engineer can act on. Include the last confirmed state, the next source of evidence and when you’ll update the trader. Record it once. Cut every claim stronger than your evidence.`,
   ],
   [
     "chart",
     "Connect architecture to business",
-    "Explain how reliability, delays and ownership affect margins.",
-    "A reminder service costs $480 a month. How would you decide whether to renew it?",
-    `Start with a mechanism. Connect a technical change to a user outcome, then to a measurable business effect. Identify what could disprove the connection.
-#Why timing matters
-A reminder sent the evening before a workshop gives someone time to cancel. If the waiting list fills the seat, the venue serves another customer. A message delivered after the class starts has little value even if the delivery dashboard is green.
->I’d renew if the extra contribution from filled seats covers the service and the time we spend operating it. First I’d check whether the customers who got messages would have attended anyway.
-#Illustrative break-even
-Suppose the service costs $480 per month and a recovered seat contributes $12 after variable costs. Divide 480 by 12. You need 40 extra filled seats each month just to cover the fee.
-With 2,000 eligible bookings that means a two percentage point improvement. If only 500 bookings qualify, you need eight points. At $120 in monthly support time, the target rises to 50 seats.
-#What to measure
--Randomly assign comparable classes to the current process or the new reminder. Keep a record of which group each class entered.
--Compare actual attendance per available seat. Count refunds, unsubscribes and support requests alongside attendance.
--Check whether a recovered booking simply displaced another sale. Count the additional contribution once.
-#What to own
-Ask where learning changes your product. A specialist can deliver messages. Your team can test when to send them and how to make it easy for someone else to take an empty seat.`,
+    "Put a cost on stale prices and fan-out during a live event.",
+    "A live event attracts ten times the audience. Would you spend the next sprint on a faster feed, cheaper fan-out or faster order execution? Pick a metric that would change your answer.",
+    `During a busy match, the line on screen falls behind the action. A trader also reports a late confirmation. Both complaints sound like “the app is slow”. They may need different owners and different budgets.
+#Start with the clock
+##Before the engine
+A viewer sees the lead change while the pricing engine still sees the old state. If people trade disproportionately when the old terms favour them, the delay changes the mix of trades we accept. That is adverse selection.
+Compare the event timestamp with receipt time, allowing for clock error. Replay the same events through both feeds. Count the decisions that would change. A replay cannot tell you which trades people would have chosen under different prices.
+##Between the engine and the screen
+Fan-out is the work of getting one event to many listeners. Encode a public reading once and let connections share those bytes. Each connection still needs a network delivery. A private balance or trade result goes only to the account that owns it.
+We can coalesce leaderboard changes by publishing just the latest ranking at intervals. A public activity feed can show a sample. Keep the complete trade history in the ledger so a trader can recover every outcome even if their socket falls behind.
+##At the venue
+Trace time to acknowledgement and time to fill separately. A limit order can wait on the book after a fast acknowledgement. Buying more broadcast capacity won’t change whether another participant trades against that order.
+#Make the spending decision
+Suppose a better feed costs 900 units a month, including support. If 30,000 trades a month are affected, the break-even improvement is 0.03 per affected trade. If only 3,000 are affected, it rises to 0.30. The difficult number to defend is how many trades actually benefit.
+>I’d compare feed age, engine queue time and screen lag on the same burst. If the engine already has fresh data while viewers lag, I’d work on delivery first.`,
   ],
   [
     "compass",
     "Develop technical judgment",
-    "Build a learning plan around the decisions you own.",
-    "Which decision still depends on you personally? Give another engineer an outcome and clear escalation criteria.",
-    `Use one real decision as your syllabus. Each week choose a question below, produce a short answer and ask someone to challenge it.
-#What to study next
-##Incentives
-Trace what happens to a scarce seat as it moves from open to held, confirmed or released. Who benefits from a long hold? Who bears the cost if it expires?
-##Engineering economics
-Study marginal cost, opportunity cost and full ownership cost. Compare the next month of vendor fees with a month of engineering time and the feature it displaces.
-##Distributed systems
-Study consistency, ordering, fault tolerance and backpressure. Sketch what happens when a cancellation arrives before a delayed confirmation.
-##Risk management
-Study operational risk and correlated failures. Check whether two supposedly independent delivery services share an upstream dependency.
-##Strategy
-Study defensibility and switching costs. What could a booking service learn from a year of waiting-list data? Design an experiment to see whether that knowledge improves attendance.
-##Decision science
-Study expected value, asymmetric downside and second-order effects. Ask what behaviour a stricter cancellation policy might encourage.
-##Engineering leadership
-Study delegation, resource allocation and team design. Give a teammate ownership of an outcome, the constraints and the authority to decide within them.
+    "Rehearse feed gaps, reconnect storms and order recovery.",
+    "A live feed stops while a venue order is unresolved. Give two engineers separate responsibilities and tell each what evidence is needed to resume.",
+    `Choose one incident every week. Ask an engineer to predict the failure, run a controlled replay and explain the outcome to someone outside the team. Keep the first prediction so you can see where your model was wrong.
+#Week one · The clock stops
+Pause the match clock while keeping messages flowing. Then repeat with the connection silent. Compare what the trader sees, whether new entries are allowed and what happens to open trades. A missing reading needs a defined resolution rule. A timer on the phone cannot decide the result.
+#Week two · Everyone reconnects
+A burst of viewers returns at once. Which pieces of the opening snapshot can they share? Which belong to one account? Plan for backpressure. Bound the queue for a slow consumer. If it falls too far behind, have it reconnect and fetch fresh state.
+On an external order book, begin with a fresh snapshot and apply compatible updates in order. In a feed with consecutive sequence numbers, try receiving 301 and then 303. Mark the book stale and resynchronise before treating it as current. Check the venue’s sequence rules first.
+#Week three · A fill arrives late
+An order for 80 shares has filled 25. The trader requests cancellation. Another 10 fill before cancellation takes effect. The final record should show 35 filled and 45 cancelled. Deliver the last fill twice. Verify the position and reserved balance change only once.
+#Week four · One decision, two records
+Choose a live trade and reconstruct the entry, settlement reading and payout from recorded events. Where the payout is recorded on a separate ledger, trace it through confirmation. A transfer record proves that value moved. You still need the input readings and rule to explain why that amount was due.
+Repeat with an external order. Reconcile the local request, venue order, individual fills and final cash movement. Decide who investigates if the two records disagree.
 #Monthly review
-Choose one decision that aged poorly. What did you believe at the time? Which signal did you miss? Change one team habit so the signal is visible earlier.`,
+Write down a decision you would reverse, the evidence that changed your mind and the person who owns the next rehearsal. Give them authority to pause the affected path and explicit criteria for bringing it back.`,
   ],
 ];
 export const books = [
   [
     "The Pyramid Principle",
     "Barbara Minto",
-    "Rewrite your latest proposal so the first sentence answers the question.",
+    "Ask for a decision on batching in one sentence. Give one reason and one condition for rolling back.",
   ],
   [
     "The Staff Engineer’s Path",
     "Tanya Reilly",
-    "Identify a recurring problem you can help someone else own.",
+    "Hand a feed-recovery rehearsal to another engineer. Write down the decisions they can make without you.",
   ],
   [
     "Good Strategy Bad Strategy",
     "Richard Rumelt",
-    "Write a diagnosis, a guiding policy and two actions for reducing empty seats.",
+    "Diagnose why one venue feels slower. Choose a policy and two actions before proposing another integration.",
   ],
   [
     "The Software Engineer’s Guidebook",
     "Gergely Orosz",
-    "Define what a new engineer should deliver independently after a month.",
+    "Ask a new engineer to trace a disputed trade from the original tap to the final balance.",
   ],
   [
     "Designing Data-Intensive Applications",
     "Martin Kleppmann",
-    "Map the order of a booking, a cancellation and a delayed confirmation.",
+    "Draw the sequence of a partial fill, a cancel and a duplicate fill. Mark the operation that makes replay safe.",
   ],
   [
     "The Engineering Executive’s Primer",
     "Will Larson",
-    "Write down where the next month of engineering time should go.",
+    "Allocate one month between feed quality, order execution and fan-out. Name the project you would defer.",
   ],
   [
     "Thinking in Systems",
     "Donella Meadows",
-    "Draw the feedback loop between booking failures, retries and load.",
+    "Draw the feedback loop between slow deliveries, disconnects, fresh snapshots and server load.",
   ],
   [
     "Trading and Exchanges",
     "Larry Harris",
-    "Compare how a waiting list and an auction allocate scarce capacity.",
+    "Explain who bears the cost of a stale price when we are the counterparty and when we route an order.",
   ],
 ];
 export const sources = [
@@ -239,13 +238,13 @@ export const people = [
 ];
 
 export const prompts = [
-  "Which part of checkout would you insist on owning? Explain why.",
-  "A payment arrives after a seat hold expires. What should the customer see?",
-  "How would you show that faster checkout pays for itself?",
-  "One venue wants a custom workflow. When would you say yes?",
-  "What could a competitor copy in a week? What would take a year?",
-  "Which infrastructure should we buy, and when would you reconsider?",
-  "A popular class attracts 100 times the usual traffic. What breaks first?",
+  "A live reading is late. Which trades should pause, and what happens to trades already open?",
+  "Why batch writes if the goal is low latency? Explain what happens to a lone trade.",
+  "A venue accepted an order but the position is unchanged. What should the trader see?",
+  "Which updates can we coalesce during a fan-out spike, and which records must we preserve?",
+  "There is enough cash across two venues but too little at the destination. What can we promise now?",
+  "A cancellation and a partial fill cross in flight. How do we prove the final position?",
+  "One feed is faster but costs more. Which trades belong in the break-even calculation?",
 ];
 export const routine = [
   "Read an engineering essay|10",

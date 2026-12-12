@@ -1,8 +1,9 @@
 "use client";
 
-import { BookAccess, sampleCount, useCopies } from "./library";
+import { BookAccess, fullCount, sampleCount, useCopies } from "./library";
 import { useProfile, updateProfile } from "./profile";
 import { isReading, usePage } from "./navigation";
+import { FanOut } from "./fanout";
 
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
 import { Bookmark, Check, Search } from "lucide-react";
@@ -50,7 +51,12 @@ const toolNotes = [
   "Rehearse a short introduction for investors.",
 ];
 const normalize = (text: string) =>
-  text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+  text
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/fan[- ]?out/g, "fanout")
+    .replace(/[-\s]+/g, " ")
+    .trim();
 function searchIndex({ chapters, books, prompts, intro }: Examples) {
   return [
     ...chapters.map((c, i) => [c[1], "chapter" + i, c.slice(2).join(" ")]),
@@ -206,7 +212,7 @@ function Header({
                 aria-label="Search"
                 spellCheck={false}
                 autoComplete="off"
-                placeholder="Try reliability or investor"
+                placeholder="Try batching, fan-out or fills"
                 className="h-11 text-base md:text-base"
               />
               <div>
@@ -408,6 +414,7 @@ function Chapter({ i }: { i: number }) {
           )}
         </Fragment>
       ))}
+      {chapters === standardExamples.chapters && c[0] === "chart" && <FanOut />}
       <Separator className="mt-10" />
       <h3>Try it aloud</h3>
       <p>{c[3]}</p>
@@ -577,9 +584,18 @@ function Reading() {
       </p>
       <h2>Books</h2>
       <p className="meta">
-        {sampleCount > 0 && "Choose Read sample to open an included preview. "}
-        Add PDF opens your own copy on this device. Publisher links require an
-        internet connection.
+        {fullCount > 0 && (
+          <>
+            {fullCount} full {fullCount === 1 ? "book" : "books"}.{" "}
+          </>
+        )}
+        {sampleCount > 0 && (
+          <>
+            {sampleCount} PDF {sampleCount === 1 ? "sample" : "samples"}.{" "}
+          </>
+        )}
+        Open a book directly below. Samples contain selected pages. Online
+        previews and author pages need a connection.
       </p>
       {library.copies === null && (
         <p role="status">
