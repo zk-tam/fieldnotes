@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/pdf-assets.mjs && next dev --webpack",
-    "build": "node scripts/pdf-assets.mjs && next build --webpack && node scripts/offline.mjs",
+    "build": "node scripts/pdf-assets.mjs && node scripts/prepare-readings.mjs && next build --webpack && node scripts/offline.mjs",
     "start": "next start",
     "preview": "npm start",
     "typecheck": "next typegen && tsc --noEmit",
@@ -24,6 +24,7 @@
     "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^24.0.0",

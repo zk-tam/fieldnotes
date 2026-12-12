@@ -1,6 +1,6 @@
 # Reading editions and sources
 
-The personal package contains the existing full copy of *Trading and Exchanges* and excerpts for seven other titles. The public source package contains no book files. It streams public samples and chapters to the in-app reader on demand. Keep the original notices and review distribution rights before sharing any edition.
+The personal package contains the existing full copy of *Trading and Exchanges* and excerpts for seven other titles. The public source package contains no book files. The hosted build prepares the linked samples and chapters for the in-app reader. Keep the original notices and review distribution rights before sharing any edition.
 
 | Title | Personal edition | Full edition or access options |
 | --- | --- | --- |
@@ -30,3 +30,12 @@ The personal package contains the existing full copy of *Trading and Exchanges* 
 At build time, Fieldnotes checks `public/books/` for the eight slugs in `src/readings.ts`. An unlocked `<slug>.pdf` is a full edition and takes priority over `<slug>-preview.pdf`. For example, `staff-engineers-path.pdf` enables **Read book**. Keep the original filenames for the supplied samples. Rebuild after changing files.
 
 The app reads bundled PDFs from the same origin. The offline installer requests the selected PDF for each title in the background. Storage limits can prevent large files from being cached. The server must have the PDF at build time. For a hosted edition, include only files cleared for the deployment audience, for example by copying them from private build storage into `public/books/` before running `npm run build`. The local `private/` folder is never used as a book source.
+
+
+## Preparing public previews
+
+On Vercel, `npm run build` downloads only the nine public readings in `src/readings.ts`. For a local reproduction use `FIELDNOTES_PREPARE_READINGS=1 npm run build` from a clean source checkout. The build creates one WebP per page under `public/reading-cache/`. The resulting files are accessible to anyone who can reach the site. They stay out of Git and the source ZIP. The prepared edition trades extra build time and about 109 MB of static assets for a much smaller first request.
+
+The preview generator never reads the personal library or browser imports. These use PDF.js on the device. Both paths preserve the original page layout.
+
+If a source is unavailable during preparation, its button uses the live reader. Set `FIELDNOTES_PREPARE_READINGS=0` on a fresh deployment to use the live reader for all online samples. Always check that the selected material is cleared for the deployment audience.

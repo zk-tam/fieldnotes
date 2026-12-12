@@ -14,7 +14,7 @@ The production app and extracted Vercel package both passed local verification. 
 | Search | Searching a book or speaker returned a generic reading list. | Index individual books, authors, blogs and speakers, normalize apostrophes and scroll to the selected item. |
 | Offline | One failed preview download could invalidate the entire install. | Cache the app separately from optional samples and support offline reloads with query parameters and deployment-versioned assets. |
 | Personalisation | Real-world case studies can expose details in a public bundle. | Use anonymised live-market and multi-venue examples and load personal examples in memory only when selected. |
-| Publishing | Personal PDFs should stay separate from the public repository. | Bundle available samples for personal use and offer hosted reading inside the app when files are absent. |
+| Publishing | Personal PDFs should stay separate from the public repository. | Prepare public samples as individual page images at build time. Keep personal PDFs on the device or in the local edition. |
 
 ## Measured trade-offs before adding local example imports
 

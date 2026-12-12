@@ -1,4 +1,11 @@
-import { useState, useRef, useEffect } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+} from "react";
+import { useReaderGestures } from "./reader-gestures";
 import { get, set, del, keys, createStore } from "idb-keyval";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
@@ -10,6 +17,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { books } from "./content";
 import { access } from "./readings";
+
+type Prepared = { root: string; numPages: number };
+type Reading = PDFDocumentProxy | Prepared;
+const prepared: Record<string, Prepared> = JSON.parse(
+  process.env.NEXT_PUBLIC_READING_CACHE ?? "{}",
+);
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
 
 const files: string[] = JSON.parse(process.env.NEXT_PUBLIC_BOOK_FILES ?? "[]");
 type Edition = "sample" | "chapters" | "book";
@@ -92,7 +111,7 @@ function Reader({
   id,
   rotation = 0,
 }: {
-  doc: PDFDocumentProxy;
+  doc: Reading;
   id: string;
   rotation?: number;
 }) {
@@ -106,60 +125,93 @@ function Reader({
       return 1;
     }
   });
-  const [zoom, scale] = useState(1),
-    [width, resize] = useState(0),
-    [error, fail] = useState(false);
-  const viewport = useRef<HTMLDivElement>(null),
-    paper = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
+  const [retry, refresh] = useState(0);
+  const [width, resize] = useState(0);
+  const [error, fail] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const turn = useCallback(
+    (delta: number) => {
+      go((current) => Math.max(1, Math.min(doc.numPages, current + delta)));
+    },
+    [doc],
+  );
+  const { zoom, stepZoom } = useReaderGestures(viewport, page, turn);
+
+  // Page images scale directly in CSS. PDF.js only needs a higher resolution
+  // canvas once the gesture has finished, never on every touchmove.
+  const renderWidth = "root" in doc ? 1 : Math.min(width, 880) * zoom;
+  useLayoutEffect(() => {
+    if ("root" in doc) return;
     const box = viewport.current!;
-    const observer = new ResizeObserver(() => resize(box.clientWidth));
+    const measure = () => resize(box.clientWidth);
+    const observer = new ResizeObserver(measure);
+    measure();
     observer.observe(box);
     return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (!width) return;
-    const canvas = paper.current!;
-    let stop = false,
+  }, [doc]);
+
+  useLayoutEffect(() => {
+    if (!renderWidth) return;
+    const box = viewport.current!,
+      host = sheet.current!;
+    let stopped = false,
       cancel = () => {};
     fail(false);
-    const draw = async () => {
+    const indicator = window.setTimeout(() => setLoading(true), 240);
+    async function prepare() {
+      if ("root" in doc) {
+        const image = new Image();
+        image.alt = "Page " + page;
+        image.draggable = false;
+        image.src = doc.root + "/" + page + ".webp";
+        cancel = () => image.removeAttribute("src");
+        await image.decode();
+        return image;
+      }
       const p = await doc.getPage(page);
-      if (stop) return;
-      const w = Math.min(width, 880) * zoom;
+      if (stopped) return;
       const angle = (p.rotate + rotation) % 360;
-      const ratio = w / p.getViewport({ scale: 1, rotation: angle }).width;
-      const view = p.getViewport({ scale: ratio, rotation: angle });
-      const factor = Math.min(
-        devicePixelRatio || 1,
-        2,
-        Math.sqrt(8000000 / (view.width * view.height)),
+      const base = p.getViewport({ scale: 1, rotation: angle });
+      const scale = Math.min(
+        (renderWidth / base.width) * Math.min(devicePixelRatio || 1, 2),
+        Math.sqrt(8000000 / (base.width * base.height)),
       );
-      canvas.width = Math.floor(view.width * factor);
-      canvas.height = Math.floor(view.height * factor);
-      canvas.style.width = w + "px";
-      canvas.style.height = view.height + "px";
-      viewport.current?.scrollTo(0, 0);
-      const render = p.render({
-        canvas,
-        viewport: p.getViewport({ scale: ratio * factor, rotation: angle }),
-      });
+      const view = p.getViewport({ scale, rotation: angle });
+      const canvas = document.createElement("canvas");
+      canvas.setAttribute("aria-label", "Page " + page);
+      canvas.width = Math.floor(view.width);
+      canvas.height = Math.floor(view.height);
+      const render = p.render({ canvas, viewport: view });
       cancel = () => render.cancel();
       await render.promise;
-      if (!stop) {
-        try {
-          localStorage.setItem(id, String(page));
-        } catch {}
-      }
-    };
-    draw().catch(() => {
-      if (!stop) fail(true);
-    });
+      return canvas;
+    }
+    prepare()
+      .then((next) => {
+        if (stopped || !next) return;
+        // Swap only fully rendered pages, preserving the focal point on zoom.
+        const changed = host.dataset.page !== String(page);
+        host.replaceChildren(next);
+        cancel = () => {};
+        host.dataset.page = String(page);
+        if (changed) box.scrollTo(0, 0);
+        remember(id, String(page));
+      })
+      .catch(() => {
+        if (!stopped) fail(true);
+      })
+      .finally(() => {
+        window.clearTimeout(indicator);
+        if (!stopped) setLoading(false);
+      });
     return () => {
-      stop = true;
+      stopped = true;
+      window.clearTimeout(indicator);
       cancel();
     };
-  }, [doc, page, width, zoom, id, rotation]);
+  }, [doc, id, page, renderWidth, retry, rotation]);
   useEffect(() => {
     function nav(e: KeyboardEvent) {
       if (
@@ -171,33 +223,52 @@ function Reader({
       )
         return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.preventDefault();
-      if (e.key === "ArrowLeft") go((p) => Math.max(1, p - 1));
-      if (e.key === "ArrowRight") go((p) => Math.min(doc.numPages, p + 1));
+      if (e.key === "ArrowLeft") turn(-1);
+      if (e.key === "ArrowRight") turn(1);
     }
     window.addEventListener("keydown", nav);
     return () => window.removeEventListener("keydown", nav);
-  }, [doc]);
+  }, [turn]);
   return (
     <>
-      <div ref={viewport} className="min-h-0 overflow-auto bg-neutral-100">
-        {error && (
-          <p role="alert" className="p-6">
-            This page couldn’t be rendered. Try another page or reopen the book.
-          </p>
+      <div className="relative min-h-0 bg-neutral-100">
+        <div
+          ref={viewport}
+          tabIndex={0}
+          role="region"
+          aria-label="Reading area"
+          aria-description="Swipe or tap either edge to turn pages. Double-tap or pinch to zoom. Drag to pan when zoomed."
+          aria-busy={loading}
+          data-zoomed={zoom > 1}
+          className="reader-viewport absolute inset-0 overflow-auto"
+        >
+          <div ref={sheet} className="reader-sheet" />
+        </div>
+        {loading && !error && (
+          <span
+            role="status"
+            className="absolute left-1/2 top-4 -translate-x-1/2 rounded-full bg-neutral-900 px-4 py-2 text-sm text-white pointer-events-none"
+          >
+            Loading page {page}…
+          </span>
         )}
-        <canvas
-          hidden={error}
-          className="block mx-auto max-w-none bg-white"
-          aria-label={"Page " + page}
-          ref={paper}
-        />
+        {error && (
+          <div
+            role="alert"
+            className="absolute inset-x-0 top-0 bg-white p-4 text-center shadow-sm"
+          >
+            Couldn’t load page {page}.{" "}
+            <button
+              className="underline p-2"
+              onClick={() => refresh((n) => n + 1)}
+            >
+              Try again
+            </button>
+          </div>
+        )}
       </div>
       <div className="controls flex items-center justify-center gap-1 border-t p-1">
-        <Button
-          variant="ghost"
-          disabled={page <= 1}
-          onClick={() => go(page - 1)}
-        >
+        <Button variant="ghost" disabled={page <= 1} onClick={() => turn(-1)}>
           Prev
         </Button>
         <form
@@ -226,7 +297,7 @@ function Reader({
         <Button
           variant="ghost"
           disabled={page >= doc.numPages}
-          onClick={() => go(page + 1)}
+          onClick={() => turn(1)}
         >
           Next
         </Button>
@@ -234,7 +305,7 @@ function Reader({
           variant="ghost"
           aria-label="Zoom out"
           disabled={zoom <= 1}
-          onClick={() => scale(zoom - 0.5)}
+          onClick={() => stepZoom(-1)}
         >
           −
         </Button>
@@ -242,7 +313,7 @@ function Reader({
           variant="ghost"
           aria-label="Zoom in"
           disabled={zoom >= 3}
-          onClick={() => scale(zoom + 0.5)}
+          onClick={() => stepZoom(1)}
         >
           +
         </Button>
@@ -265,7 +336,7 @@ export function BookAccess({
     [message, tell] = useState(""),
     [busy, wait] = useState(false);
   const [received, setReceived] = useState(0);
-  const [doc, show] = useState<PDFDocumentProxy | null>(null);
+  const [doc, show] = useState<Reading | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const readerTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => () => request.current?.abort(), []);
@@ -283,6 +354,11 @@ export function BookAccess({
       let blob: Blob | undefined;
       if (source !== "local") {
         const path = readingPath(slug, source);
+        const edition = prepared[path.slice("/api/readings/".length)];
+        if (path.startsWith("/api/") && edition) {
+          show(edition);
+          return;
+        }
         const response = await fetch(path, { signal });
         if (!response.ok || !response.body) throw new Error("PDF unavailable");
         if (path.startsWith("/api/")) {

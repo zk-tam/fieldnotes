@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -16,6 +16,9 @@ const config = {
     return config;
   },
   env: {
+    NEXT_PUBLIC_READING_CACHE: existsSync("public/reading-cache/index.json")
+      ? readFileSync("public/reading-cache/index.json", "utf8")
+      : "{}",
     NEXT_PUBLIC_BOOK_FILES: JSON.stringify(
       existsSync("public/books")
         ? readdirSync("public/books").filter((file) =>
@@ -32,6 +35,15 @@ const config = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        source: "/reading-cache/:revision/:file",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
         ],
       },
       {

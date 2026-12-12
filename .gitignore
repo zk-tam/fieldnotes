@@ -19,3 +19,5 @@ START.html
 /private/
 *.private.json
 fieldnotes-personal.zip
+
+public/reading-cache/

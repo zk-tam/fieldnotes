@@ -1,7 +1,12 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { chapters, toolsList, books } from "../src/content";
 
+const prepared: Record<string, { root: string }> = existsSync(
+  "public/reading-cache/index.json",
+)
+  ? JSON.parse(readFileSync("public/reading-cache/index.json", "utf8"))
+  : {};
 const test = base.extend<{ checkErrors: void }>({
   checkErrors: [
     async ({ page }, use) => {
@@ -301,6 +306,12 @@ test("each title opens in the app without an upload and bundled PDFs work offlin
   await context.setOffline(false);
   // Serve a known PDF for online entries so the suite works without a publisher connection.
   const requests: string[] = [];
+  const pages = new Set<string>();
+  page.on("request", (req) => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith("/reading-cache/") && path.endsWith(".webp"))
+      pages.add(path.split("/").slice(0, -1).join("/"));
+  });
   await page.route("**/api/readings/*", (route) => {
     requests.push(new URL(route.request().url()).pathname);
     return route.fulfill({ contentType: "application/pdf", body: tinyPdf() });
@@ -310,18 +321,18 @@ test("each title opens in the app without an upload and bundled PDFs work offlin
   const dialog = page.getByRole("dialog");
   for (const option of await online.all()) {
     await option.click();
-    await expect(dialog.locator("canvas")).toBeVisible();
+    await expect(dialog.locator("canvas, img")).toBeVisible();
     await expect(dialog.locator("iframe, a")).toHaveCount(0);
     await button(page, "Next").click();
     await expect(dialog.getByLabel("Go to page")).toHaveValue("2");
     await button(page, "Close").click();
     await expect(dialog).toHaveCount(0);
   }
-  expect(new Set(requests).size).toBe(books.length - local);
+  expect(new Set(requests).size + pages.size).toBe(books.length - local);
   const opening = button(page, "Opening sample");
   if (await opening.count()) {
     await opening.click();
-    await expect(dialog.locator("canvas")).toBeVisible();
+    await expect(dialog.locator("canvas, img")).toBeVisible();
     await expect(dialog.getByLabel("Go to page")).toHaveValue("1");
     await expect(dialog.getByText("Sample", { exact: true })).toBeVisible();
     await button(page, "Close").click();
@@ -335,7 +346,10 @@ test("reader recovers in place if an online PDF fails to load", async ({
 }) => {
   await page.goto("/#reading");
   const online = page.locator(".primary-reading").filter({ hasText: "online" });
-  test.skip(!(await online.count()), "This build includes all PDFs locally");
+  test.skip(
+    !(await online.count()) || Object.keys(prepared).length > 0,
+    "Exercises the live PDF fallback only",
+  );
   let attempts = 0;
   await page.route("**/api/readings/*", (route) =>
     route.fulfill({
@@ -581,4 +595,70 @@ test("the design reviews give specific feedback for each option and stay separat
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
   }
+});
+
+test("reader always opens the original page even with a saved text preference", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/#reading");
+  await ready(page);
+  const key = "fieldnotes:page:" + books[4][0] + ":chapters";
+  await page.evaluate((key) => {
+    localStorage.setItem(key + ":view", "text");
+    localStorage.setItem(key, "2");
+  }, key);
+  await page.route("**/api/readings/*", (route) =>
+    route.fulfill({ contentType: "application/pdf", body: tinyPdf() }),
+  );
+  await page.locator("#book4 .primary-reading").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("canvas, img")).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: /^(Original|Text)$/ }),
+  ).toHaveCount(0);
+  await expect(dialog.getByLabel("Go to page")).toHaveValue("2");
+  await button(page, "Prev").click();
+  await expect(dialog.getByLabel("Go to page")).toHaveValue("1");
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), key))
+    .toBe("1");
+  const paper = dialog.locator("canvas, img");
+  const before = await paper.evaluate((el) => el.clientWidth);
+  await button(page, "Zoom in").click();
+  await expect
+    .poll(() => paper.evaluate((el) => el.clientWidth))
+    .toBeGreaterThan(before);
+  await button(page, "Close").click();
+  await page.locator("#book4 .primary-reading").click();
+  await expect(page.getByLabel("Go to page")).toHaveValue("1");
+});
+
+test("prepared scans show one page without fetching a whole PDF", async ({
+  page,
+}) => {
+  const file = "pyramid-principle-preview.pdf";
+  test.skip(
+    !prepared[file] || existsSync("public/books/" + file),
+    "Hosted prepared scan only",
+  );
+  const paths: string[] = [];
+  await page.goto("/#reading");
+  await ready(page);
+  page.on("request", (r) => paths.push(new URL(r.url()).pathname));
+  await page.locator("#book0 .primary-reading").click();
+  const img = page.getByRole("img", { name: "Page 1" });
+  await expect(img).toBeVisible();
+  await expect
+    .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+  expect(paths.filter((p) => p.endsWith(".webp"))).toEqual([
+    prepared[file].root + "/1.webp",
+  ]);
+  expect(
+    paths.some((p) => p.startsWith("/api/readings/") || p.endsWith(".pdf")),
+  ).toBeFalsy();
+  expect(paths.some((p) => p.endsWith("/text.json"))).toBeFalsy();
+  await button(page, "Next").click();
+  await expect(page.getByRole("img", { name: "Page 2" })).toBeVisible();
 });
