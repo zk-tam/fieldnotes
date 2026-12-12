@@ -25,13 +25,13 @@ The production app and extracted Vercel package both passed local verification. 
 | Initial modern-browser JavaScript, gzip | 118.5 KB | 182.6 KB |
 | Chapter index in initial HTML | No | Yes |
 
-Sizes use decimal units. The offline reduction comes primarily from linking out to 16.21 MB of samples. The full local Next.js build still caches those samples when available. Initial JavaScript counts the gzip sizes of external startup scripts, excluding legacy polyfills, lazy PDF.js code and the service worker. These figures describe local files. Network transfer and rendering time on a deployed site remain unmeasured.
+Sizes use decimal units. The offline reduction comes primarily from loading public samples on demand. The full local Next.js build still caches those samples when available. Initial JavaScript counts the gzip sizes of external startup scripts, excluding legacy polyfills, lazy PDF.js code and the service worker. These figures describe local files. Network transfer and rendering time on a deployed site remain unmeasured.
 
 ## Verification
 
 - Clean install, TypeScript, Next.js production build and formatting checks passed. npm reported zero known dependency vulnerabilities at install time.
 - The Chromium tests passed on both the workspace build and a clean extraction of the deployment archive with a simulated deployment ID. Coverage includes all six chapters, all three reference tools, state recovery, settings, search, timer rollover, narrow layouts, offline reload, PDF import and removal, and production headers.
-- The personal edition includes one complete book and excerpts for seven titles. Browser tests cover offline PDF rendering and the online frame controls. External page contents are controlled by their publishers. Two other publisher pages, Chelsea Green and Oxford Academic, returned HTTP 403 to automated header requests. Their links remain in place.
+- The personal edition includes one complete book and excerpts for seven titles. Browser tests cover offline PDF rendering, same-tab online reading and recovery from a failed download. Publishers control the availability of public PDFs. Two other publisher pages, Chelsea Green and Oxford Academic, returned HTTP 403 to automated header requests. Their links remain in place.
 - The app uses Next.js with Webpack. Turbopack's CSS worker could not bind an internal port in the local sandbox.
 
 ## Remaining release checks

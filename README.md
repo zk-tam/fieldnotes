@@ -10,7 +10,7 @@ The handbook uses two anonymised engineering cases, short-duration live markets 
 2. Import the repository into [Vercel as Next.js](https://vercel.com/docs/frameworks/full-stack/nextjs) with this folder as the project root, Node.js 24.x and the default output directory. Clear any old Vite or `dist` overrides. The configured build command is `npm run build`. It prepares the PDF worker, runs Next.js with Webpack, then generates the offline manifest. Running only `next build` skips both preparation steps.
 3. On the preview URL, check `/#chapter2`, search, saved progress, and a PDF import. Let the service worker activate, then reload offline. Review the public visibility of all domains before promoting.
 
-The personal package includes one full book and excerpts for seven titles. Use it locally on a trusted device. The default Git and Vercel configuration excludes `public/books/` from uploads. A build without those files opens publisher-hosted samples, the online preview or the author’s overview inside the reader. See [PREVIEWS.md](PREVIEWS.md) for the list of available files and how to include editions cleared for your audience. Files inside `public/` can be served directly to anyone who can reach the deployment.
+The personal package includes one full book and excerpts for seven titles. Use it locally on a trusted device. The default Git and Vercel configuration excludes `public/books/` from uploads. When files are absent, the Next.js server streams public excerpts on demand to the same PDF.js reader. See [PREVIEWS.md](PREVIEWS.md) for the list of available files and how to include editions cleared for your audience. Files inside `public/` can be served directly to anyone who can reach the deployment.
 
 ## Develop and verify
 
@@ -36,9 +36,10 @@ The browser suite starts its own production server on 127.0.0.1 port 3411. Run t
 ## Use the handbook
 
 - Press Cmd/Ctrl K to find chapters, references, books, essays and speakers. Use Aa to enlarge reading text.
+- Start in chapter 1 to design a 30-second market and replay an entry, a pause, settlement and a duplicated observation. Change direction and timing to compare payouts and refunds. The replay is a local teaching simulation using practice credits. Four chapters let you choose a design and examine its consequences before reading the recommendation.
 - Open chapter 5 to compare per-viewer encoding, shared fan-out and publishing only the latest leaderboard state. Change the audience size, update rate and refresh interval to explore the cost of each approach.
 - In Practice, rehearse a 30-second pitch and tick off the daily routine. The prompt and checklist follow the device's local calendar day.
-- In Reading, use the first action under a book to open it without importing anything. Built-in PDFs have page, zoom and keyboard controls. **Add my copy** is optional. Full editions, samples and personal copies keep separate page positions. **Remove copy** only clears your own imported file and its position. Hosted previews require an internet connection. If the publisher blocks embedding, select **Open in browser**.
+- In Reading, use the first action under a book to open it without importing anything. Bundled PDFs, online readings and imported copies open in the same tab with page, zoom and keyboard controls. **Add my copy** is optional. Full editions, samples and personal copies keep separate page positions. **Remove copy** only clears your own imported file and its position. Online samples require a connection. If a download fails, use **Try again** inside the reader. Author and bookstore links lead to external sites.
 - For offline use, load the production app over HTTPS or localhost and let the service worker finish installing. The app caches its own assets, the PDF reader and available built-in PDFs. External links require connectivity. In the original local folder, `START.html` still opens all eight selections without a server.
 - Progress, preferences, bookmarks, practice and the memo use the existing `field` localStorage key. Imported files use the `fieldnotes-pdfs` IndexedDB database. Data stays in this browser on this origin. Changing domain starts a fresh profile. Keep separate backups of your memo and PDFs because browser storage can be cleared or evicted.
 
@@ -53,9 +54,11 @@ The browser suite starts its own production server on 127.0.0.1 port 3411. Run t
 
 - `src/app/` defines the Next.js entry point, local Inter font and install metadata.
 - `src/handbook.tsx`, `src/navigation.ts` and `src/profile.ts` handle the screens, hash routes and browser state.
+- `src/rehearsal.tsx` contains the trade replay and design choices. These exercises only appear with the standard chapter text.
 - `src/fanout.tsx` models delivery and encoding work for one shared public leaderboard.
 - `src/content.ts` contains the chapters, exercises, resources, prompts and memo template. Preserve item order when editing because existing profiles store chapter and book indices.
-- `src/library.tsx` contains book links, imports and the single-page PDF viewer. Match its access entries to the book order.
+- `src/library.tsx` contains book links, imports and the single-page PDF viewer. Keep the catalogue in `src/readings.ts` in book order.
+- `src/app/api/readings/[file]/route.ts` streams only the catalogue’s public samples and chapters. The route rejects unknown filenames and upstream redirects.
 - `src/style.css` and `src/components/ui/` define typography, responsive layout and component styles.
 - `scripts/` prepares worker assets. The generated files `public/sw.js` and `public/pdf.worker.min.mjs` are ignored. Font, shadcn and PDF.js notices are included in `public/`.
 - `tests/handbook.spec.ts` covers navigation, profile recovery, cross-tab updates, timer behavior, PDF rendering, offline reloads and production headers.

@@ -9,131 +9,38 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { books } from "./content";
+import { access } from "./readings";
+
 const files: string[] = JSON.parse(process.env.NEXT_PUBLIC_BOOK_FILES ?? "[]");
-type Access = {
-  slug: string;
-  sample: string;
-  sampleRotation?: number;
-  pages: number;
-  embed?: string;
-  selection?: string;
-  links: [string, string][];
-};
-const access: Access[] = [
-  {
-    slug: "pyramid-principle",
-    sample:
-      "https://leeds-faculty.colorado.edu/dahe7472/Minto%201987%20Pyramid%20Principle%20Chap%201-4.pdf",
-    pages: 40,
-    sampleRotation: 90,
-    links: [
-      ["Author’s overview", "https://www.barbaraminto.com/textbook"],
-      [
-        "Pearson",
-        "https://www.pearson.com/en-gb/subject-catalog/p/the-pyramid-principle/P200000015259/9781292763255",
-      ],
-    ],
-  },
-  {
-    slug: "staff-engineers-path",
-    sample:
-      "https://api.pageplace.de/preview/DT0400.9781098118709_A49444966/preview-9781098118709_A49444966.pdf",
-    pages: 36,
-    links: [
-      [
-        "O’Reilly",
-        "https://www.oreilly.com/library/view/the-staff-engineers/9781098118723/",
-      ],
-    ],
-  },
-  {
-    slug: "good-strategy-bad-strategy",
-    sample:
-      "https://profilebooks.com/wp-content/uploads/wpallimport/files/PDFs/9781847657466_preview.pdf",
-    pages: 17,
-    links: [
-      [
-        "Publisher",
-        "https://www.penguinrandomhouse.com/books/208668/good-strategy-bad-strategy-by-richard-rumelt/",
-      ],
-    ],
-  },
-  {
-    slug: "software-engineers-guidebook",
-    sample: "https://pragmaticurl.com/book-sample",
-    embed:
-      "https://drive.google.com/file/d/1zi5ovnup4gjYlQOoN5WP-W68BlMq0tQS/preview",
-    pages: 21,
-    links: [["Buy PDF", "https://gergelyorosz.gumroad.com/l/engguidebook"]],
-  },
-  {
-    slug: "designing-data-intensive-applications",
-    selection:
-      "https://www.scylladb.com/wp-content/uploads/ScyllaDB-Designing-Data-Intensive-Applications.pdf",
-    sample:
-      "https://api.pageplace.de/preview/DT0400.9781491903117_A29629813/preview-9781491903117_A29629813.pdf",
-    pages: 62,
-    links: [["PDF editions", "https://dataintensive.net/buy.html"]],
-  },
-  {
-    slug: "engineering-executives-primer",
-    sample:
-      "https://api.pageplace.de/preview/DT0400.9781098149451_A49445116/preview-9781098149451_A49445116.pdf",
-    pages: 37,
-    links: [
-      ["Author’s drafts", "https://lethain.com/tags/executive/"],
-      [
-        "O’Reilly",
-        "https://www.oreilly.com/library/view/the-engineering-executives/9781098149475/",
-      ],
-    ],
-  },
-  {
-    slug: "thinking-in-systems",
-    sample:
-      "https://www.iseesystems.com/store/books/thinking-in-systems/preview.pdf",
-    pages: 10,
-    links: [
-      [
-        "Publisher",
-        "https://www.chelseagreen.com/product/thinking-in-systems/",
-      ],
-      [
-        "Google Books",
-        "https://books.google.com/books?id=CpbLAgAAQBAJ&printsec=frontcover",
-      ],
-    ],
-  },
-  {
-    slug: "trading-and-exchanges",
-    sample:
-      "https://api.pageplace.de/preview/DT0400.9780199726547_A24395270/preview-9780199726547_A24395270.pdf",
-    pages: 66,
-    links: [["Oxford Academic", "https://academic.oup.com/book/52292"]],
-  },
-];
+type Edition = "sample" | "chapters" | "book";
+type Mode = Edition | "local";
+
+function readingPath(slug: string, edition: Edition) {
+  const suffix = { book: "", chapters: "-chapters", sample: "-preview" };
+  const name = slug + suffix[edition] + ".pdf";
+  return (files.includes(name) ? "/books/" : "/api/readings/") + name;
+}
+
 const catalog = access.map((book) => {
   const full = files.includes(book.slug + ".pdf");
-  const selected =
-    !full && book.selection && files.includes(book.slug + "-chapters.pdf");
-  const filename = full
-    ? book.slug + ".pdf"
-    : selected
-      ? book.slug + "-chapters.pdf"
-      : book.slug + "-preview.pdf";
-  const pdf = files.includes(filename) ? "/books/" + filename : undefined;
-  const showChapters = selected || (!pdf && book.selection);
+  const edition: Edition = full
+    ? "book"
+    : book.selection &&
+        (files.includes(book.slug + "-chapters.pdf") ||
+          !files.includes(book.slug + "-preview.pdf"))
+      ? "chapters"
+      : "sample";
+  const bundled = readingPath(book.slug, edition).startsWith("/books/");
   const label = full
     ? "Read book"
-    : showChapters
-      ? (pdf ? "Read chapters 3, 5 & 8" : "Online chapters 3, 5 & 8") +
-        " · 145 pages"
-      : (pdf ? "Read sample · " : "Online sample · ") + book.pages + " pages";
-  return { ...book, full, pdf, label, showChapters };
+    : edition === "chapters"
+      ? "Read chapters 3, 5 & 8 · 145 pages"
+      : "Read sample · " + book.pages + " pages";
+  return { ...book, full, edition, bundled, label };
 });
 export const fullCount = catalog.filter((item) => item.full).length;
 export const sampleCount = catalog.filter(
-  (item) => item.pdf && !item.full,
+  (item) => item.bundled && !item.full,
 ).length;
 let db: ReturnType<typeof createStore> | undefined;
 const store = () => (db ??= createStore("fieldnotes-pdfs", "copies"));
@@ -275,8 +182,7 @@ function Reader({
       <div ref={viewport} className="min-h-0 overflow-auto bg-neutral-100">
         {error && (
           <p role="alert" className="p-6">
-            This page couldn’t be rendered. Try another page or open the
-            original file in your device’s PDF reader.
+            This page couldn’t be rendered. Try another page or reopen the book.
           </p>
         )}
         <canvas
@@ -349,45 +255,49 @@ export function BookAccess({
   copies,
   setCopies,
 }: { i: number } & ReturnType<typeof useCopies>) {
-  const {
-      pdf: included,
-      full,
-      embed,
-      sample,
-      sampleRotation,
-      label,
-      links,
-      showChapters,
-      selection,
-      slug,
-    } = catalog[i],
-    external = selection ?? embed ?? sample,
-    position = full ? ":book" : showChapters ? ":chapters" : ":sample",
-    title = books[i][0],
-    id = "fieldnotes:page:" + title;
+  const { full, edition, bundled, sampleRotation, label, links, slug } =
+    catalog[i];
+  const title = books[i][0];
+  const id = "fieldnotes:page:" + title;
   const saved = copies?.includes(title);
   const request = useRef<AbortController | null>(null);
-  const [mode, open] = useState<"" | "local" | "included" | "online">(""),
+  const [mode, open] = useState<Mode | "">(""),
     [message, tell] = useState(""),
     [busy, wait] = useState(false);
+  const [received, setReceived] = useState(0);
   const [doc, show] = useState<PDFDocumentProxy | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const readerTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  async function read(source: "included" | "local", file?: File) {
+  async function read(source: Mode, file?: File) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
+    setReceived(0);
     wait(true);
     tell("");
+    if (source !== "local") open(source);
     try {
       let blob: Blob | undefined;
-      if (source === "included" && included) {
-        const response = await fetch(included, { signal });
-        if (!response.ok) throw new Error("Preview missing");
-        blob = await response.blob();
+      if (source !== "local") {
+        const path = readingPath(slug, source);
+        const response = await fetch(path, { signal });
+        if (!response.ok || !response.body) throw new Error("PDF unavailable");
+        if (path.startsWith("/api/")) {
+          let bytes = 0;
+          const progress = new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, stream) {
+              bytes += chunk.byteLength;
+              if (!signal.aborted) setReceived(Math.floor(bytes / 100000));
+              stream.enqueue(chunk);
+            },
+          });
+          blob = await new Response(response.body.pipeThrough(progress)).blob();
+        } else {
+          blob = await response.blob();
+        }
       } else {
         blob = file ?? (await get<Blob>(title, store()));
       }
@@ -416,8 +326,8 @@ export function BookAccess({
       if (!signal.aborted) {
         controller.abort();
         tell(
-          source === "included"
-            ? "Couldn’t render this PDF. Try opening the PDF directly."
+          source !== "local"
+            ? "Couldn’t load this PDF. Check your connection or try again later."
             : "Couldn’t open that file. Choose a valid, unlocked PDF.",
         );
       }
@@ -446,38 +356,20 @@ export function BookAccess({
       <button
         className="primary-reading"
         disabled={busy}
-        onClick={() => {
-          if (included) void read("included");
-          else {
-            tell("");
-            open("online");
-          }
-        }}
+        onClick={() => read(edition)}
       >
         {label}
+        {!bundled && " · online"}
       </button>
-      {included && message && (
-        <a href={included} target="_blank" rel="noopener noreferrer">
-          Open PDF directly
-        </a>
-      )}
       {saved && (
         <button disabled={busy} onClick={() => read("local")}>
           Read PDF
         </button>
       )}
-      {showChapters && (
-        <a
-          href={
-            files.includes(slug + "-preview.pdf")
-              ? "/books/" + slug + "-preview.pdf"
-              : sample
-          }
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+      {edition === "chapters" && (
+        <button disabled={busy} onClick={() => read("sample")}>
           Opening sample
-        </a>
+        </button>
       )}
       {links.map(([label, url]) => (
         <a key={label} target="_blank" rel="noopener noreferrer" href={url}>
@@ -512,7 +404,7 @@ export function BookAccess({
           </button>
         )
       )}
-      {(busy || message) && (
+      {!mode && (busy || message) && (
         <span role="status" className="w-full">
           {busy ? "Opening…" : message}
         </span>
@@ -522,6 +414,8 @@ export function BookAccess({
         onOpenChange={(v) => {
           if (!v) {
             request.current?.abort();
+            wait(false);
+            tell("");
             open("");
             show(null);
           }
@@ -544,46 +438,34 @@ export function BookAccess({
               {title}
             </DialogTitle>
             <DialogDescription>
-              {mode === "local" ? (
-                message || "Your copy · Saved on this device"
-              ) : (
-                <>
-                  {mode === "online"
-                    ? "Online · "
-                    : full
-                      ? "Full book · "
-                      : showChapters
-                        ? "Selected chapters · "
-                        : "Sample · "}
-                  <a
-                    className="underline"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href={included ?? selection ?? sample}
-                  >
-                    Open in browser
-                  </a>
-                </>
-              )}
+              {mode === "local"
+                ? message || "Your copy · Saved on this device"
+                : mode === "book"
+                  ? "Full book"
+                  : mode === "chapters"
+                    ? "Selected chapters"
+                    : "Sample"}
             </DialogDescription>
           </div>
-          {mode === "online" && external && (
-            <iframe
-              className="w-full h-full"
-              title={title + " · " + label}
-              referrerPolicy="no-referrer"
-              src={external}
-            />
+          {busy && (
+            <p className="place-self-center" role="status">
+              Opening PDF…
+              {received > 0 && " " + (received / 10).toFixed(1) + " MB"}
+            </p>
+          )}
+          {!busy && message && mode && mode !== "local" && (
+            <div className="place-self-center text-center px-6">
+              <p role="alert">{message}</p>
+              <Button className="mt-4" onClick={() => read(mode)}>
+                Try again
+              </Button>
+            </div>
           )}
           {doc && (
             <Reader
-              id={mode === "included" ? id + position : id}
+              id={mode === "local" ? id : id + ":" + mode}
               doc={doc}
-              rotation={
-                mode === "included" && !full && !showChapters
-                  ? sampleRotation
-                  : 0
-              }
+              rotation={mode === "sample" ? sampleRotation : 0}
             />
           )}
         </DialogContent>

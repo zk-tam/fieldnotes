@@ -3,6 +3,7 @@
 import { BookAccess, fullCount, sampleCount, useCopies } from "./library";
 import { useProfile, updateProfile } from "./profile";
 import { isReading, usePage } from "./navigation";
+import { MarketReplay, Rehearsal, reviews } from "./rehearsal";
 import { FanOut } from "./fanout";
 
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
@@ -59,7 +60,19 @@ const normalize = (text: string) =>
     .trim();
 function searchIndex({ chapters, books, prompts, intro }: Examples) {
   return [
-    ...chapters.map((c, i) => [c[1], "chapter" + i, c.slice(2).join(" ")]),
+    ...chapters.map((c, i) => {
+      const review =
+        chapters === standardExamples.chapters ? reviews[c[0]] : undefined;
+      return [
+        c[1],
+        "chapter" + i,
+        [
+          ...c.slice(2),
+          review?.question,
+          ...(review?.choices.flat() ?? []),
+        ].join(" "),
+      ];
+    }),
     ...toolsList.map((t, i) => [
       t,
       "tool" + i,
@@ -372,6 +385,8 @@ function Chapter({ i }: { i: number }) {
   const [u, set] = useUser(),
     done = u.done.includes(i),
     c = chapters[i];
+  const standard = chapters === standardExamples.chapters;
+  const review = standard ? reviews[c[0]] : undefined;
   useEffect(() => {
     set((prev) =>
       prev.started && prev.last === i
@@ -401,8 +416,15 @@ function Chapter({ i }: { i: number }) {
         <Save i={i} />
       </div>
       <h1>{c[1]}</h1>
+      {standard && (
+        <div className="meta">Design exercise · Illustrative figures</div>
+      )}
       {c[4].split("\n").map((s, j) => (
         <Fragment key={j}>
+          {review && s === review.before && <Rehearsal review={review} />}
+          {standard &&
+            c[0] === "layers" &&
+            s === "#What I would ask for in the first demo" && <MarketReplay />}
           {s.startsWith("##") ? (
             <h3>{s.slice(2)}</h3>
           ) : s.startsWith("#") ? (
@@ -414,7 +436,7 @@ function Chapter({ i }: { i: number }) {
           )}
         </Fragment>
       ))}
-      {chapters === standardExamples.chapters && c[0] === "chart" && <FanOut />}
+      {standard && c[0] === "chart" && <FanOut />}
       <Separator className="mt-10" />
       <h3>Try it aloud</h3>
       <p>{c[3]}</p>
@@ -594,8 +616,8 @@ function Reading() {
             {sampleCount} PDF {sampleCount === 1 ? "sample" : "samples"}.{" "}
           </>
         )}
-        Open a book directly below. Samples contain selected pages. Online
-        previews and author pages need a connection.
+        PDFs open here and remember your page. Samples contain selected pages.
+        Online readings need a connection.
       </p>
       {library.copies === null && (
         <p role="status">

@@ -1,6 +1,6 @@
 # Reading editions and sources
 
-The personal package contains the existing full copy of *Trading and Exchanges* and excerpts for seven other titles. The public source package contains no book files. It opens hosted reading material and includes a link to the original page when embedding is unavailable. Keep the original notices and review distribution rights before sharing any edition.
+The personal package contains the existing full copy of *Trading and Exchanges* and excerpts for seven other titles. The public source package contains no book files. It streams public samples and chapters to the in-app reader on demand. Keep the original notices and review distribution rights before sharing any edition.
 
 | Title | Personal edition | Full edition or access options |
 | --- | --- | --- |
@@ -27,6 +27,6 @@ The personal package contains the existing full copy of *Trading and Exchanges* 
 
 ## Supplying books for the whole app
 
-At build time, Fieldnotes checks `public/books/` for the eight slugs in `src/library.tsx`. An unlocked `<slug>.pdf` is a full edition and takes priority over `<slug>-preview.pdf`. For example, `staff-engineers-path.pdf` enables **Read book**. Keep the original filenames for the supplied samples. Rebuild after changing files.
+At build time, Fieldnotes checks `public/books/` for the eight slugs in `src/readings.ts`. An unlocked `<slug>.pdf` is a full edition and takes priority over `<slug>-preview.pdf`. For example, `staff-engineers-path.pdf` enables **Read book**. Keep the original filenames for the supplied samples. Rebuild after changing files.
 
 The app reads bundled PDFs from the same origin. The offline installer requests the selected PDF for each title in the background. Storage limits can prevent large files from being cached. The server must have the PDF at build time. For a hosted edition, include only files cleared for the deployment audience, for example by copying them from private build storage into `public/books/` before running `npm run build`. The local `private/` folder is never used as a book source.

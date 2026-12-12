@@ -245,9 +245,11 @@ test("each title opens in the app without an upload and bundled PDFs work offlin
   const entries = page.locator(".book");
   await expect(entries.locator(".primary-reading")).toHaveCount(books.length);
   const files = existsSync("public/books") ? readdirSync("public/books") : [];
-  const bundled = page.getByRole("button", {
-    name: /^Read (sample|book|chapters)/,
-  });
+  const primary = entries.locator(".primary-reading");
+  const bundled = primary.filter({ hasNotText: "online" });
+  const originalURL = page.url();
+  const popups: Page[] = [];
+  page.on("popup", (popup) => popups.push(popup));
   const local = await bundled.count();
   const installed = new Set(
     files
@@ -297,27 +299,69 @@ test("each title opens in the app without an upload and bundled PDFs work offlin
     await expect(dialog).toHaveCount(0);
   }
   await context.setOffline(false);
-  // Keep external previews deterministic. Only the publisher owns the frame's contents.
-  await page.route("https://**/*", (route) =>
-    route.fulfill({ contentType: "text/html", body: "Online reading" }),
-  );
-  const online = page.getByRole("button", {
-    name: /^Online (sample|chapters)/,
+  // Serve a known PDF for online entries so the suite works without a publisher connection.
+  const requests: string[] = [];
+  await page.route("**/api/readings/*", (route) => {
+    requests.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ contentType: "application/pdf", body: tinyPdf() });
   });
+  const online = primary.filter({ hasText: "online" });
   await expect(online).toHaveCount(books.length - local);
+  const dialog = page.getByRole("dialog");
   for (const option of await online.all()) {
     await option.click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.locator("iframe")).toHaveAttribute(
-      "src",
-      /^https:\/\//,
-    );
-    await expect(dialog.getByText("Open in browser")).toHaveAttribute(
-      "href",
-      /^https:\/\//,
-    );
+    await expect(dialog.locator("canvas")).toBeVisible();
+    await expect(dialog.locator("iframe, a")).toHaveCount(0);
+    await button(page, "Next").click();
+    await expect(dialog.getByLabel("Go to page")).toHaveValue("2");
     await button(page, "Close").click();
     await expect(dialog).toHaveCount(0);
+  }
+  expect(new Set(requests).size).toBe(books.length - local);
+  const opening = button(page, "Opening sample");
+  if (await opening.count()) {
+    await opening.click();
+    await expect(dialog.locator("canvas")).toBeVisible();
+    await expect(dialog.getByLabel("Go to page")).toHaveValue("1");
+    await expect(dialog.getByText("Sample", { exact: true })).toBeVisible();
+    await button(page, "Close").click();
+  }
+  expect(page.url()).toBe(originalURL);
+  expect(popups).toEqual([]);
+});
+
+test("reader recovers in place if an online PDF fails to load", async ({
+  page,
+}) => {
+  await page.goto("/#reading");
+  const online = page.locator(".primary-reading").filter({ hasText: "online" });
+  test.skip(!(await online.count()), "This build includes all PDFs locally");
+  let attempts = 0;
+  await page.route("**/api/readings/*", (route) =>
+    route.fulfill({
+      contentType: "application/pdf",
+      body: ++attempts === 1 ? Buffer.from("invalid") : tinyPdf(),
+    }),
+  );
+  await online.first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t load");
+  await button(page, "Try again").click();
+  await expect(dialog.locator("canvas")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
+
+test("the web reader serves only catalogued public excerpts", async ({
+  request,
+}) => {
+  for (const name of [
+    "trading-and-exchanges.pdf",
+    "unlisted-preview.pdf",
+    "unknown?url=https://example.com",
+  ]) {
+    expect((await request.get("/api/readings/" + name)).status()).toBe(404);
   }
 });
 
@@ -406,6 +450,9 @@ test("personal examples stay in this tab and clear without resetting progress", 
   await expect(button(page, "Clear personal examples")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByText(pack.chapters[0].body)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Market replay" })).toHaveCount(
+    0,
+  );
   await expect(page.locator("main img")).toHaveCount(0);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -479,4 +526,59 @@ test("fan-out examples distinguish encoding, delivery and coalescing offline", a
   await page.getByLabel("Changes per second").selectOption("10");
   await expect(row("Share latest only")).toHaveText(["10", "200,000"]);
   await expect(page.getByText(/Waiting saves no deliveries/)).toBeVisible();
+});
+
+test("instant market replay handles a pause, wins, losses, refunds and duplicate settlement", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/#chapter0");
+  await ready(page);
+  await context.setOffline(true);
+  const replay = page.getByRole("region", { name: "Market replay" });
+  await expect(replay).toBeVisible();
+  for (const [side, scenario, ending] of [
+    ["Up", "0", 109],
+    ["Down", "0", 90],
+    ["Down", "1", 109],
+    ["Up", "2", 100],
+    ["Up", "3", 100],
+  ] as const) {
+    await replay.getByLabel("Direction").selectOption(side);
+    await replay.getByLabel("Next observation").selectOption(scenario);
+    await button(page, "Pause the match").click();
+    await expect(replay).toContainText("Balance · 90 credits");
+    await button(page, "Resume and settle").click();
+    await expect(replay).toContainText("Balance · " + ending + " credits");
+    await button(page, "Replay after restart").click();
+    await expect(replay).toContainText("Balance · " + ending + " credits");
+    await expect(replay).toContainText("adds 0 credits");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    await replay.getByRole("button", { name: "Reset" }).click();
+  }
+});
+test("the design reviews give specific feedback for each option and stay separate from personal examples", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  for (const i of [1, 2, 3, 5]) {
+    await page.goto("/#chapter" + i);
+    await expect(heading(page)).toHaveText(chapters[i][1]);
+    const group = page.getByRole("group", { name: "Your decision" });
+    const options = group.getByRole("radio");
+    await expect(options).toHaveCount(3);
+    const replies = new Set();
+    for (const option of await options.all()) {
+      await option.check();
+      await expect(group.getByRole("status")).not.toBeEmpty();
+      replies.add(await group.getByRole("status").innerText());
+    }
+    expect(replies.size).toBe(3);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+  }
 });
